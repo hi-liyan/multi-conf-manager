@@ -1,6 +1,6 @@
 pub mod ui;
 pub mod core;
-pub mod database;
+pub mod storage;
 pub mod utils;
 
 use crate::ui::app::MultiConfApp;

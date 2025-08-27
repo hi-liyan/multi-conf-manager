@@ -1,25 +1,22 @@
 use iced::{
-    Application, Button, Column, Command, Container, Element,
-    Length, Row, Scrollable, Text,
+    Application, Command, Element, Length,
+    widget::{Button, Column, Container, Row, Scrollable, Text},
 };
 use std::path::PathBuf;
 
-use crate::database::connection::DatabaseManager;
-use crate::database::models::Configuration;
 use crate::core::config_manager::ConfigManager;
 
 #[derive(Debug, Clone)]
 pub enum Message {
     AddConfig,
     SelectFile(PathBuf),
-    ConfigSelected(i64),
-    DeleteConfig(i64),
+    ConfigSelected(String),
+    DeleteConfig(String),
     Refresh,
 }
 
 pub struct MultiConfApp {
     config_manager: ConfigManager,
-    configurations: Vec<Configuration>,
 }
 
 impl Application for MultiConfApp {
@@ -29,20 +26,12 @@ impl Application for MultiConfApp {
     type Flags = ();
 
     fn new(_flags: Self::Flags) -> (Self, Command<Self::Message>) {
-        let db_manager = DatabaseManager::new("multi_conf_manager.db")
-            .expect("Failed to initialize database");
-        
-        db_manager.run_migrations()
-            .expect("Failed to run migrations");
-            
-        let config_manager = ConfigManager::new(db_manager);
-        let configurations = config_manager.get_all_configurations()
-            .unwrap_or_default();
+        let config_manager = ConfigManager::new()
+            .expect("Failed to initialize config manager");
 
         (
             Self {
                 config_manager,
-                configurations,
             },
             Command::none(),
         )
@@ -64,12 +53,12 @@ impl Application for MultiConfApp {
                     .unwrap_or("Unknown")
                     .to_string();
 
-                if let Ok(_) = self.config_manager.add_configuration(
+                if let Ok(_config_id) = self.config_manager.add_configuration(
                     file_name,
                     file_path,
                     None,
                 ) {
-                    self.refresh_configurations();
+                    // 配置已添加到内存中并保存
                 }
                 Command::none()
             }
@@ -77,19 +66,23 @@ impl Application for MultiConfApp {
                 Command::none()
             }
             Message::DeleteConfig(id) => {
-                if let Ok(_) = self.config_manager.delete_configuration(id) {
-                    self.refresh_configurations();
+                if let Ok(_) = self.config_manager.delete_configuration(&id) {
+                    // 配置已删除
                 }
                 Command::none()
             }
             Message::Refresh => {
-                self.refresh_configurations();
+                if let Ok(_) = self.config_manager.reload_config() {
+                    // 配置已刷新
+                }
                 Command::none()
             }
         }
     }
 
-    fn view(&self) -> Element<Self::Message> {
+    fn view(&self) -> Element<'_, Self::Message> {
+        let configurations = self.config_manager.get_all_configurations();
+
         let header = Row::new()
             .spacing(10)
             .push(
@@ -107,24 +100,27 @@ impl Application for MultiConfApp {
             .spacing(10)
             .padding(10);
 
-        for config in self.configurations.iter() {
+        for config in configurations.iter() {
             let config_row = Row::new()
                 .spacing(10)
                 .push(
                     Column::new()
                         .push(Text::new(format!("📄 {}", config.name)).size(16))
                         .push(Text::new(config.file_path.to_string_lossy()).size(12))
-                        .push(Text::new(format!("Modified: {}", config.updated_at.format("%Y-%m-%d %H:%M"))).size(10))
+                        .push(Text::new(format!("Modified: {} • {} versions", 
+                            config.updated_at.format("%Y-%m-%d %H:%M"),
+                            config.versions.len()
+                        )).size(10))
                         .width(Length::Fill),
                 )
                 .push(
                     Button::new("📁")
-                        .on_press(Message::ConfigSelected(config.id.unwrap_or(0)))
+                        .on_press(Message::ConfigSelected(config.id.clone()))
                         .padding(5),
                 )
                 .push(
                     Button::new("🗑️")
-                        .on_press(Message::DeleteConfig(config.id.unwrap_or(0)))
+                        .on_press(Message::DeleteConfig(config.id.clone()))
                         .padding(5),
                 );
 
@@ -140,18 +136,11 @@ impl Application for MultiConfApp {
             .padding(20)
             .push(header)
             .push(scrollable_list)
-            .push(Text::new(format!("Status: {} configurations managed", self.configurations.len())));
+            .push(Text::new(format!("Status: {} configurations managed", configurations.len())));
 
         Container::new(content)
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
-    }
-}
-
-impl MultiConfApp {
-    fn refresh_configurations(&mut self) {
-        self.configurations = self.config_manager.get_all_configurations()
-            .unwrap_or_default();
     }
 }

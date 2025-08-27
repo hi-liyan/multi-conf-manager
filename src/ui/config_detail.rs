@@ -1,4 +1,4 @@
-use iced::{Element, Text};
+use iced::{Element, widget::Text};
 use crate::ui::app::Message;
 
 pub fn view() -> Element<'static, Message> {
